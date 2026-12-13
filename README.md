@@ -6,7 +6,7 @@ Code, figures, and example for the manuscript "A Concept Drift Index for Neutros
 
 | Path | What it holds | Where it is used in the paper |
 |---|---|---|
-| `src/demg_nfca_v2.py` | The method on the small example: attribute scores, reduction, data-driven thresholds, binary contexts, concepts, CDI. Needs numpy only. | Sections 3 and 4 (CDI = 0.1042 for the example) |
+| `src/demg_nfca_v2.py` | The method on the small example: attribute scores, reduction, data-driven thresholds over all attributes (set `SCOPE = 'reduced'` for the M′-scope variant), binary contexts, concepts, CDI. Needs numpy only. | Sections 3 and 4 (CDI = 0.1042 for the example) |
 | `src/verify_example.py` | Independent recomputation of every number in the example. | Section 4, Tables 4 to 8 |
 | `src/drift_lib.py` | Real-data study on the electricity data (D3): triples from raw records, rescaling and shift tests, missing readings, binarisation rules, screening, sensitivity, case study. | Sections 5 and 6 |
 | `comparison/comp.py`, `comparison/comp2.py` | Simulation of the fixed-threshold rules against the data-driven rule. `comp2.py` writes `comparison_results.json`. | Section 4.7, Table 9 |
