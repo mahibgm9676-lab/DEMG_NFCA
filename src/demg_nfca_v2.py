@@ -28,6 +28,7 @@ t2["h6"][2] = (0.8, 0.1, 0.2)
 contexts = {"t1": t1, "t2": t2}
 THETA_U = 0.60      # ambiguity threshold
 THETA_D = 0.30      # discrimination threshold
+SCOPE = 'all'       # 'all' = thresholds over M (paper); 'reduced' = over M' only
 
 
 # ----------------------------------------------------------------------
@@ -60,10 +61,13 @@ def reduce_attributes(all_scores, theta_u, theta_d):
 
 
 # ----------------------------------------------------------------------
-# Lines 8-10 : dynamic thresholds on M' only, then scaling to 0/1
+# Lines 8-10 : dynamic thresholds, then scaling to 0/1
+# scope='all'     : means over all attributes M (global scope, used in the paper)
+# scope='reduced' : means over the reduced set M' only (the M'-scope variant)
 # ----------------------------------------------------------------------
-def scale(ctx, Mp):
-    arr = np.array([ctx[m] for m in Mp])            # (|M'|, |G|, 3)
+def scale(ctx, Mp, scope='all'):
+    base = list(ctx) if scope == 'all' else Mp
+    arr = np.array([ctx[m] for m in base])          # (|M| or |M'|, |G|, 3)
     a, b, c = arr[..., 0].mean(), arr[..., 1].mean(), arr[..., 2].mean()  # Eq.(5)
     binary = np.zeros((len(G), len(Mp)), dtype=int)
     for j, m in enumerate(Mp):
@@ -154,7 +158,7 @@ if __name__ == "__main__":
 
     C = {}
     for t, ctx in contexts.items():
-        binary, (a, b, c) = scale(ctx, Mp)
+        binary, (a, b, c) = scale(ctx, Mp, SCOPE)
         print(f"\n[{t}] thresholds: alpha*={a:.4f}  beta*={b:.4f}  gamma*={c:.4f}")
         print("binary context K*:")
         print("     " + "  ".join(Mp))
