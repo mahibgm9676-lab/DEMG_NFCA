@@ -1,0 +1,12 @@
+{
+  "title": "DEMG-NFCA: concept drift index for neutrosophic formal concept analysis (code and figures)",
+  "upload_type": "software",
+  "description": "Code, example, simulation, and figures that accompany the manuscript 'A Concept Drift Index for Neutrosophic Formal Concept Analysis with Data-Driven Scaling and Two-Score Attribute Screening'.",
+  "creators": [
+    {"name": "Thathappagaari, Uma Maherswari", "affiliation": "School of Advanced Sciences, Vellore Institute of Technology, Vellore, India"},
+    {"name": "S, Kaspar", "affiliation": "School of Computer Science and Engineering, Vellore Institute of Technology, Vellore, India"}
+  ],
+  "license": "MIT",
+  "keywords": ["formal concept analysis", "neutrosophic sets", "concept drift"],
+  "access_right": "open"
+}
