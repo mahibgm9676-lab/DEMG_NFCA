@@ -1,0 +1,14 @@
+
+=== PLACEBO CHECK, D3 year pairs, window-relative, rule=neutro, 30 replicates of 200 clients ===
+   A->B = even weeks of year A vs even weeks of year B. Placebo = even vs odd weeks inside one year (same data volume).
+   pair       | Ham: pair  placebo   AUC  d-prime | CDI: pair  placebo   AUC  d-prime
+   2012->2013 |    0.1261   0.0592  1.00     13.7 |    0.4065   0.2675  1.00      7.9
+   2013->2014 |    0.1187   0.0584  1.00     13.3 |    0.3729   0.2635  1.00      6.8
+   2012->2014 |    0.1307   0.0580  1.00     20.0 |    0.4131   0.2698  1.00      9.9
+
+=== PLACEBO CHECK, D3 year pairs, window-relative, rule=crispTF, 30 replicates of 200 clients ===
+   A->B = even weeks of year A vs even weeks of year B. Placebo = even vs odd weeks inside one year (same data volume).
+   pair       | Ham: pair  placebo   AUC  d-prime | CDI: pair  placebo   AUC  d-prime
+   2012->2013 |    0.0618   0.0237  1.00     13.9 |    0.2373   0.1174  1.00      6.7
+   2013->2014 |    0.0687   0.0251  1.00     11.9 |    0.2554   0.1340  1.00      5.0
+   2012->2014 |    0.0678   0.0265  1.00     14.6 |    0.2232   0.1284  0.99      3.7

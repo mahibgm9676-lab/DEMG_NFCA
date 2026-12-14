@@ -1,0 +1,5 @@
+
+=== D1 window-relative | variant=v2 thU=0.8 thD=0.3 | common reduced set = 6 attributes | 300 random permutations ===
+   2014->2015: concepts 16/18 | CDI 0.3134 (null 0.3238 +- 0.0234) z=-0.44 p=0.6578 | Hamming 0.1314 (null 0.1238 +- 0.0164) z=+0.46 p=0.3023
+   2015->2016: concepts 18/19 | CDI 0.3272 (null 0.3102 +- 0.0200) z=+0.85 p=0.2392 | Hamming 0.1319 (null 0.1199 +- 0.0130) z=+0.93 p=0.1960
+   2014->2016: concepts 16/19 | CDI 0.3151 (null 0.3029 +- 0.0230) z=+0.53 p=0.2791 | Hamming 0.1372 (null 0.1143 +- 0.0135) z=+1.69 p=0.0764

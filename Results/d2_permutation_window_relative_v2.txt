@@ -1,0 +1,5 @@
+
+=== D2 window-relative | variant=v2 thU=0.6 thD=0.3 | common reduced set = 8 attributes | exact permutations ===
+   2018->2019: concepts 18/19 | CDI 0.2504 (null 0.2308 +- 0.0489) z=+0.40 p=0.3438 | Hamming 0.1442 (null 0.1112 +- 0.0252) z=+1.31 p=0.1250
+   2019->2020: concepts 19/17 | CDI 0.3973 (null 0.3268 +- 0.0804) z=+0.88 p=0.2695 | Hamming 0.2596 (null 0.2026 +- 0.0548) z=+1.04 p=0.2227
+   2018->2020: concepts 18/17 | CDI 0.3920 (null 0.3517 +- 0.0724) z=+0.56 p=0.3359 | Hamming 0.2500 (null 0.2076 +- 0.0595) z=+0.71 p=0.3516

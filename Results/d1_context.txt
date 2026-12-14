@@ -1,0 +1,15 @@
+
+=== D1 CONTEXT: stations x hour of day (288 objects) x pollutant x season (24 attributes), window-relative, v2 ===
+missing share per pollutant and Mar-Feb year (%):
+        PM2.5  PM10  SO2  NO2    CO   O3
+window                                  
+2013      1.7   1.2  2.3  3.9  13.1  5.1
+2014      2.4   1.9  2.9  3.2   2.5  2.7
+2015      2.0   1.3  1.5  2.1   1.6  1.9
+2016      2.3   1.7  1.9  2.3   2.5  2.9
+[2014] mean T/I/F=0.394/0.221/0.385 | U q: 0.44 0.56 0.64 0.80 0.86 0.91 0.93 | Delta q: 0.11 0.14 0.18 0.21 0.34 0.47 0.55
+[2015] mean T/I/F=0.389/0.215/0.396 | U q: 0.48 0.62 0.67 0.80 0.88 0.89 0.94 | Delta q: 0.10 0.13 0.15 0.20 0.30 0.45 0.49
+[2016] mean T/I/F=0.388/0.219/0.393 | U q: 0.50 0.57 0.67 0.81 0.87 0.91 0.93 | Delta q: 0.10 0.13 0.16 0.19 0.31 0.41 0.47
+   common reduced set at thetaU=0.6: 2 of 24
+   common reduced set at thetaU=0.7: 4 of 24
+   common reduced set at thetaU=0.8: 6 of 24

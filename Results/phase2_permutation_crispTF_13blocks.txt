@@ -1,0 +1,6 @@
+
+=== PERMUTATION TEST, D3, window-relative, 313 clients, blocks of 4 weeks (13 blocks), 300 random swaps, rule=crispTF, triples v2 ===
+common reduced set over [2012, 2013, 2014]: 13 of 32 -> ['dp0_wd_win', 'dp0_wd_sum', 'dp0_wd_aut', 'dp0_we_win', 'dp0_we_sum', 'dp0_we_aut', 'dp2_wd_sum', 'dp2_wd_aut', 'dp2_we_win', 'dp2_we_sum', 'dp2_we_aut', 'dp3_we_win', 'dp3_we_sum']
+   2012->2013: CDI 0.2548 (null 0.2337 +- 0.0300) z=+0.71 p=0.2359 | Hamming 0.0546 (null 0.0450 +- 0.0078) z=+1.24 p=0.1096 | 103s
+   2013->2014: CDI 0.2888 (null 0.2162 +- 0.0344) z=+2.11 p=0.0066 | Hamming 0.0612 (null 0.0426 +- 0.0077) z=+2.40 p=0.0199 | 94s
+   2012->2014: CDI 0.2872 (null 0.2503 +- 0.0341) z=+1.08 p=0.1462 | Hamming 0.0607 (null 0.0509 +- 0.0118) z=+0.83 p=0.2159 | 104s

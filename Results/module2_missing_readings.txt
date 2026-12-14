@@ -1,0 +1,5 @@
+
+##### MODULE 2: added missing readings | window-relative, neutro rule | 20 replicates of 200 clients #####
+variant  placebo CDI placebo Ham | missing-only: AUC CDI   Ham | shift 20%: AUC CDI   Ham
+v1             0.252       0.058 |                  0.99  1.00 |               1.00  1.00
+v2             0.252       0.058 |                  0.56  0.69 |               1.00  1.00

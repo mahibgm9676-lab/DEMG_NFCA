@@ -1,0 +1,3 @@
+variant,placebo_cdi,placebo_ham,missing_auc_cdi,missing_auc_ham,shift20_auc_cdi,shift20_auc_ham,n
+v1,0.2524049242374152,0.05809954524642025,0.995,1.0,1.0,1.0,20
+v2,0.2522814763748388,0.057887228396603395,0.555,0.68625,1.0,1.0,20

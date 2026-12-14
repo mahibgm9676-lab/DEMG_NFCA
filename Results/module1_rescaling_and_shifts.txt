@@ -1,0 +1,24 @@
+
+##### MODULE 1: rescaling and schedule shifts | v1 triples, neutro rule | 30 replicates of 200 clients #####
+
+--- reference mode: baseline ---
+condition          n  CDI mean  Ham mean  AUC CDI  AUC Ham
+shift 0.0         30    0.2091    0.0556     0.50     0.50
+shift 0.05        30    0.2400    0.0729     0.91     1.00
+shift 0.1         30    0.2784    0.0904     1.00     1.00
+shift 0.2         30    0.3408    0.1248     1.00     1.00
+shift 0.4         30    0.4130    0.1925     1.00     1.00
+shift 0.8         30    0.5125    0.3447     1.00     1.00
+scale 0.3         30    0.3159    0.1184     1.00     1.00
+scale 1.0         30    0.5424    0.4251     1.00     1.00
+
+--- reference mode: window-relative ---
+condition          n  CDI mean  Ham mean  AUC CDI  AUC Ham
+shift 0.0         30    0.2569    0.0583     0.50     0.50
+shift 0.05        30    0.3071    0.0807     1.00     1.00
+shift 0.1         30    0.3411    0.1016     1.00     1.00
+shift 0.2         30    0.3859    0.1453     1.00     1.00
+shift 0.4         30    0.4511    0.2312     1.00     1.00
+shift 0.8         30    0.5539    0.4116     1.00     1.00
+scale 0.3         30    0.2569    0.0583     0.50     0.50
+scale 1.0         30    0.2569    0.0583     0.50     0.50

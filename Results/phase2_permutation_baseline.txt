@@ -1,0 +1,6 @@
+
+=== PERMUTATION TEST, D3, BASELINE mode (reference 2012), v1 triples, 52 weekly blocks, 200 random swaps, neutro rule ===
+common reduced set: 16 of 32 -> ['dp0_wd_win', 'dp0_wd_spr', 'dp0_wd_sum', 'dp0_wd_aut', 'dp0_we_win', 'dp0_we_spr', 'dp0_we_sum', 'dp0_we_aut', 'dp2_wd_sum', 'dp2_wd_aut', 'dp2_we_win', 'dp2_we_sum', 'dp2_we_aut', 'dp3_wd_win', 'dp3_we_win', 'dp3_we_sum']
+   2012->2013: CDI 0.4464 (null 0.3105 +- 0.0253) z=+5.37 p=0.0050 | Hamming 0.1200 (null 0.0593 +- 0.0079) z=+7.71 p=0.0050 | mean T change -0.044, mean F change +0.029
+   2013->2014: CDI 0.3606 (null 0.2371 +- 0.0253) z=+4.89 p=0.0050 | Hamming 0.0964 (null 0.0561 +- 0.0060) z=+6.72 p=0.0050 | mean T change -0.014, mean F change +0.013
+   2012->2014: CDI 0.4663 (null 0.3289 +- 0.0266) z=+5.17 p=0.0050 | Hamming 0.1486 (null 0.0713 +- 0.0097) z=+7.97 p=0.0050 | mean T change -0.057, mean F change +0.042
