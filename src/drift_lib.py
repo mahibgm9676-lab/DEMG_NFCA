@@ -471,3 +471,370 @@ def run_screening(H, clients):
 
 def run_case(H, clients):
     logged("case_study_concepts", case_study, H, clients, kinds=("neutro", "crispTF"))
+
+
+# ===================== PHASE 2: D3 year pairs =====================
+def own_ref(V, idx, which): return own_ref_band(V, idx, which, (LO_Q, HI_Q))
+
+def client_edges(hh, years):
+    allv = np.concatenate([hh[hh.index.year == y].to_numpy(float) for y in years], axis=0)
+    q = np.linspace(0, 1, K + 1)[1:-1]
+    return [np.nanquantile(allv[:, c], q) for c in range(allv.shape[1])]
+
+def hist_year(Vy, idx, edges):
+    """(52 weeks, clients, 32 attributes, K+1) counts; bins 0..K-1 = value bins, bin K = missing."""
+    ncl = Vy.shape[1]; blk = (idx.dayofyear.values - 1) // 7; keep = blk < 52
+    dt = (idx.dayofweek.values >= 5).astype(int); ss = np.array([SEASONS.index(SEASON[m]) for m in idx.month])
+    cell = (blk * 32 + (idx.hour.values // 6) * 8 + dt * 4 + ss)[keep]
+    out = np.zeros((52, ncl, 32, K + 1), np.float32)
+    for c in range(ncl):
+        v = Vy[keep, c]; b = np.where(np.isnan(v), K, np.searchsorted(edges[c], v))
+        out[:, c] = np.bincount(cell * (K + 1) + b, minlength=52 * 32 * (K + 1)).reshape(52, 32, K + 1)
+    return out
+
+def tri_obj(X, variant="v2"):
+    """X: (clients, 32, K+1). Reference band = the client's OWN percentiles in this window (pooled over its 32 attributes)."""
+    counts, miss = X[..., :K], X[..., K]
+    P = counts.sum(axis=1); cum = np.cumsum(P, axis=1) / np.maximum(P.sum(axis=1, keepdims=True), 1)
+    lo = (cum >= LO_Q).argmax(axis=1); hi = (cum >= HI_Q).argmax(axis=1)
+    cs = np.cumsum(counts, axis=2); total = cs[..., -1]
+    below = np.take_along_axis(cs, np.clip(lo - 1, 0, K - 1)[:, None, None] * np.ones((1, X.shape[1], 1), int), axis=2)[..., 0] * (lo > 0)[:, None]
+    upto = np.take_along_axis(cs, hi[:, None, None] * np.ones((1, X.shape[1], 1), int), axis=2)[..., 0]
+    l = below; h = total - upto; b = total - l - h
+    if variant == "v1":
+        n = np.maximum(total + miss, 1); return h / n, (b + miss) / n, l / n
+    ok = total > 0; v = np.where(ok, total, 1)
+    return h / v, np.where(ok, b / v, 1.0), l / v
+
+def stat_kind(A, B, cols, kind, cap=5000):
+    r = stat_full(A, B, cols, kind, cap)
+    return (np.nan, r["ham"], None, None) if r["capped"] else (r["cdi"], r["ham"], None, None)
+
+def perm_obj(HA, HB, cols, kind, n_perm, seed=0, variant="v2"):
+    """Paired block-swap permutation; per-client window-relative reference recomputed after every swap."""
+    rng = np.random.default_rng(seed); nb = HA.shape[0]
+    As, Bs, D = HA.sum(axis=0), HB.sum(axis=0), HB - HA
+    obs = stat_kind(tri_obj(As, variant), tri_obj(Bs, variant), cols, kind)
+    nc, nh = [], []
+    for _ in range(n_perm):
+        sw = (rng.random(nb) < 0.5).astype(np.float32); S = np.tensordot(sw, D, axes=(0, 0))
+        r = stat_kind(tri_obj(As + S, variant), tri_obj(Bs - S, variant), cols, kind); nc.append(r[0]); nh.append(r[1])
+    nc, nh = np.array(nc), np.array(nh); ok = ~np.isnan(nc)
+    return dict(obs=obs, nc=nc[ok], nh=nh, p_c=(1 + np.sum(nc[ok] >= obs[0] - 1e-12)) / (1 + ok.sum()), p_h=(1 + np.sum(nh >= obs[1] - 1e-12)) / (1 + len(nh)))
+
+def part_a(h, clients, years=(2012, 2013, 2014), L=4, n_perm=300, kind="neutro", variant="v2"):
+    hh = h[clients].mask(h[clients] <= 0); edges = client_edges(hh, years); H = {}
+    for y in years:
+        hy = hh[hh.index.year == y]; Hy = hist_year(hy.to_numpy(float), hy.index, edges); H[y] = Hy.reshape(52 // L, L, *Hy.shape[1:]).sum(axis=1)
+    ctx = {y: tri_obj(H[y].sum(axis=0), variant) for y in years}
+    cols = reduced_set([ctx[y] for y in years], 0.60, 0.30)
+    print(f"\n=== PERMUTATION TEST, D3, window-relative, {len(clients)} clients, blocks of {L} weeks ({52 // L} blocks), {n_perm} random swaps, rule={kind}, triples {variant} ===")
+    print(f"common reduced set over {list(years)}: {len(cols)} of 32 -> {[ATTRS[i] for i in cols]}")
+    if len(cols) < 2: print("   too few attributes; stopped"); return
+    rows = []
+    for a, b in [(years[0], years[1]), (years[1], years[2]), (years[0], years[2])]:
+        t0 = time.time(); r = perm_obj(H[a], H[b], cols, kind, n_perm, variant=variant); o = r["obs"]
+        zc = (o[0] - r["nc"].mean()) / (r["nc"].std() + 1e-12); zh = (o[1] - r["nh"].mean()) / (r["nh"].std() + 1e-12)
+        print(f"   {a}->{b}: CDI {o[0]:.4f} (null {r['nc'].mean():.4f} +- {r['nc'].std():.4f}) z={zc:+.2f} p={r['p_c']:.4f} | Hamming {o[1]:.4f} (null {r['nh'].mean():.4f} +- {r['nh'].std():.4f}) z={zh:+.2f} p={r['p_h']:.4f} | {time.time() - t0:.0f}s")
+        rows.append(dict(rule=kind, blocks=52 // L, pair=f"{a}->{b}", attributes=len(cols), cdi=o[0], cdi_null_mean=r["nc"].mean(), cdi_null_sd=r["nc"].std(), cdi_z=zc, cdi_p=r["p_c"],
+                         ham=o[1], ham_null_mean=r["nh"].mean(), ham_null_sd=r["nh"].std(), ham_z=zh, ham_p=r["p_h"]))
+    return rows
+
+def part_b(h, clients, years=(2012, 2013, 2014), reps=30, n_clients=200, kinds=("neutro", "crispTF")):
+    hh = h[clients].mask(h[clients] <= 0); Y = {y: (hh[hh.index.year == y].to_numpy(float), hh[hh.index.year == y].index) for y in years}
+    pairs = [(years[0], years[1]), (years[1], years[2]), (years[0], years[2])]; R = {(k, p, w): [] for k in kinds for p in pairs for w in ("AB", "PL")}
+    for rep in range(reps):
+        rng = np.random.default_rng(24000 + rep); cl = rng.choice(len(clients), min(n_clients, len(clients)), replace=False); half = {}
+        for y in years:
+            V, idx = Y[y]; Vs = V[:, cl]
+            for w in (0, 1): half[(y, w)] = tri_variant(stats_halves(Vs, idx, *own_ref(Vs, idx, w), w), "v2")
+        for (a, b) in pairs:
+            for tag, (c1, c2) in {"AB": (half[(a, 0)], half[(b, 0)]), "PL_a": (half[(a, 0)], half[(a, 1)]), "PL_b": (half[(b, 0)], half[(b, 1)])}.items():
+                cols = reduced_set([c1, c2], 0.60, 0.30)
+                if len(cols) < 2: continue
+                for k in kinds:
+                    r = stat_full(c1, c2, cols, k, 5000)
+                    if r["capped"]: continue
+                    R[(k, (a, b), "AB" if tag == "AB" else "PL")].append((r["cdi"], r["ham"]))
+    rows = []
+    for k in kinds:
+        print(f"\n=== PLACEBO CHECK, D3 year pairs, window-relative, rule={k}, {reps} replicates of {n_clients} clients ===")
+        print("   A->B = even weeks of year A vs even weeks of year B. Placebo = even vs odd weeks inside one year (same data volume).")
+        print(f"   {'pair':10s} | {'Ham: pair':>9s} {'placebo':>8s} {'AUC':>5s} {'d-prime':>8s} | {'CDI: pair':>9s} {'placebo':>8s} {'AUC':>5s} {'d-prime':>8s}")
+        for p in pairs:
+            ab = np.array(R[(k, p, "AB")]); pl = np.array(R[(k, p, "PL")]); cells = []
+            for j, nm in ((1, "ham"), (0, "cdi")):
+                cells.append(f"{ab[:, j].mean():9.4f} {pl[:, j].mean():8.4f} {auc(ab[:, j], pl[:, j]):5.2f} {dprime(ab[:, j], pl[:, j]):8.1f}")
+                rows.append(dict(rule=k, pair=f"{p[0]}->{p[1]}", statistic=nm, pair_mean=ab[:, j].mean(), placebo_mean=pl[:, j].mean(), auc=auc(ab[:, j], pl[:, j]), dprime=dprime(ab[:, j], pl[:, j])))
+            print(f"   {str(p[0]) + '->' + str(p[1]):10s} | {cells[0]} | {cells[1]}")
+    return rows
+
+def weekly_autocorr(h, clients, years=(2012, 2013, 2014), maxlag=8):
+    """Serial dependence between weeks. Two weekly series per client: mean load, and night share (00:00-05:59 load / all-hours load).
+    The client's mean for the same week of the years is removed. Autocorrelation is computed per client, then averaged."""
+    hh = h[clients].mask(h[clients] <= 0); lev, nit = [], []
+    for y in years:
+        hy = hh[hh.index.year == y]; blk = (hy.index.dayofyear.values - 1) // 7; keep = blk < 52; hy = hy[keep]; blk = blk[keep]
+        m = hy.groupby(blk).mean().reindex(range(52)).to_numpy()
+        nm = hy[hy.index.hour < 6]; n = nm.groupby((nm.index.dayofyear.values - 1) // 7).mean().reindex(range(52)).to_numpy()
+        lev.append(m); nit.append(n / m)
+    print(f"\n=== WEEKLY AUTOCORRELATION (mean over {len(clients)} clients, +- standard error) ===")
+    print(f"{'lag (weeks)':>12s} | {'weekly mean load':>20s} | {'night share':>20s}")
+    res = {}
+    for name, arr in (("lev", lev), ("nit", nit)):
+        A = np.stack(arr); R = A - np.nanmean(A, axis=0, keepdims=True); out = []
+        for Lg in range(1, maxlag + 1):
+            x = R[:, :-Lg, :].reshape(-1, R.shape[2]); y = R[:, Lg:, :].reshape(-1, R.shape[2]); ok = ~np.isnan(x) & ~np.isnan(y)
+            num = np.where(ok, x * y, 0).sum(axis=0); den = np.sqrt(np.where(ok, x * x, 0).sum(axis=0) * np.where(ok, y * y, 0).sum(axis=0))
+            r = num / np.where(den > 0, den, np.nan); out.append((np.nanmean(r), np.nanstd(r) / np.sqrt(np.sum(~np.isnan(r)))))
+        res[name] = out
+    rows = []
+    for Lg in range(1, maxlag + 1):
+        a, b = res["lev"][Lg - 1], res["nit"][Lg - 1]; print(f"{Lg:12d} | {a[0]:+9.3f} +- {a[1]:.3f}      | {b[0]:+9.3f} +- {b[1]:.3f}")
+        rows.append(dict(lag=Lg, load_mean=a[0], load_se=a[1], night_mean=b[0], night_se=b[1]))
+    return rows
+
+def year_pairs_baseline(h, clients, years=(2012, 2013, 2014), n_perm=200, seed=0, cap=5000):
+    """Baseline mode: reference band from 2012 (per client), v1 triples, weekly blocks (52), random swaps. Mixes level and structure."""
+    hh = h[h.index.year.isin(years)][clients]; hh = hh.mask(hh <= 0)
+    lo, hi = np.nanquantile(hh[hh.index.year == years[0]].to_numpy(float), [LO_Q, HI_Q], axis=0); st = {}
+    for y in years:
+        hy = hh[hh.index.year == y]; V = hy.to_numpy(float); blk = (hy.index.dayofyear.values - 1) // 7
+        dt = (hy.index.dayofweek.values >= 5).astype(int); ss = np.array([SEASONS.index(SEASON[m]) for m in hy.index.month])
+        attr = (hy.index.hour.values // 6) * 8 + dt * 4 + ss; keep = blk < 52; cell = (blk * 32 + attr)[keep]
+        out = np.zeros((52 * 32, V.shape[1], 5))
+        for k, arr in enumerate(zones(V, lo, hi)): np.add.at(out[:, :, k], cell, arr[keep].astype(float))
+        out[:, :, 4] = np.bincount(cell, minlength=52 * 32)[:, None]; st[y] = out.reshape(52, 32, V.shape[1], 5).transpose(0, 2, 1, 3)
+    asm = lambda S: _tri(S.sum(axis=0)); ctx = {y: asm(st[y]) for y in years}
+    cols = reduced_set([ctx[y] for y in years], 0.60, 0.30); rng = np.random.default_rng(seed); rows = []
+    print(f"\n=== PERMUTATION TEST, D3, BASELINE mode (reference 2012), v1 triples, 52 weekly blocks, {n_perm} random swaps, neutro rule ===")
+    print(f"common reduced set: {len(cols)} of 32 -> {[ATTRS[i] for i in cols]}")
+    for a, b in [(years[0], years[1]), (years[1], years[2]), (years[0], years[2])]:
+        o = stat_full(ctx[a], ctx[b], cols, "neutro", cap); nc, nh = [], []
+        for _ in range(n_perm):
+            sw = (rng.random(52) < 0.5).reshape(52, 1, 1, 1); SA = np.where(sw, st[b], st[a]); SB = np.where(sw, st[a], st[b])
+            r = stat_full(asm(SA), asm(SB), cols, "neutro", cap); nh.append(r["ham"])
+            if not r["capped"]: nc.append(r["cdi"])
+        nc, nh = np.array(nc), np.array(nh); pc = (1 + np.sum(nc >= o["cdi"] - 1e-12)) / (1 + len(nc)); ph = (1 + np.sum(nh >= o["ham"] - 1e-12)) / (1 + len(nh))
+        dT = ctx[b][0].mean() - ctx[a][0].mean(); dF = ctx[b][2].mean() - ctx[a][2].mean()
+        print(f"   {a}->{b}: CDI {o['cdi']:.4f} (null {nc.mean():.4f} +- {nc.std():.4f}) z={(o['cdi'] - nc.mean()) / (nc.std() + 1e-12):+.2f} p={pc:.4f} | Hamming {o['ham']:.4f} (null {nh.mean():.4f} +- {nh.std():.4f}) z={(o['ham'] - nh.mean()) / (nh.std() + 1e-12):+.2f} p={ph:.4f} | mean T change {dT:+.3f}, mean F change {dF:+.3f}")
+        rows.append(dict(pair=f"{a}->{b}", attributes=len(cols), cdi=o["cdi"], cdi_null_mean=nc.mean(), cdi_null_sd=nc.std(), cdi_p=pc, ham=o["ham"], ham_null_mean=nh.mean(), ham_null_sd=nh.std(), ham_p=ph, dT=dT, dF=dF))
+    return rows
+
+def run_phase2(H, clients, n_perm=300, reps_b=30, n_perm_baseline=200):
+    versions()
+    save_csv("phase2_autocorrelation", logged("phase2_autocorrelation", weekly_autocorr, H, clients) or [])
+    rows = []
+    for Lw, kind in ((4, "neutro"), (2, "neutro"), (1, "neutro"), (4, "crispTF")):
+        rows += (logged(f"phase2_permutation_{kind}_{52 // Lw}blocks", part_a, H, clients, L=Lw, n_perm=n_perm, kind=kind) or [])
+    save_csv("phase2_permutation_window_relative", rows)
+    save_csv("phase2_placebo_year_pairs", logged("phase2_placebo_year_pairs", part_b, H, clients, reps=reps_b) or [])
+    save_csv("phase2_permutation_baseline", logged("phase2_permutation_baseline", year_pairs_baseline, H, clients, n_perm=n_perm_baseline) or [])
+
+
+# ===================== PHASE 3: D2 India and D1 Beijing =====================
+KI = 200                                   # histogram bins for D2 (equal-frequency over the pooled data of the study)
+POL = ["PM2.5", "PM10", "SO2", "NO2", "CO", "O3"]
+SEASON_NUM = {12: 0, 1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 2, 7: 2, 8: 2, 9: 3, 10: 3, 11: 3}
+
+def load_beijing():
+    dest = f"{DATA}/beijing.zip"
+    try: fetch("https://archive.ics.uci.edu/static/public/501/beijing+multi+site+air+quality+data.zip", dest)
+    except Exception as e:
+        print("automatic download failed -> upload the zip manually"); from google.colab import files
+        up = files.upload(); os.replace(next(iter(up)), dest)
+    unzip_all(dest, f"{DATA}/beijing")
+    files_ = sorted(glob.glob(f"{DATA}/beijing/**/PRSA_Data_*.csv", recursive=True)); assert len(files_) == 12, len(files_)
+    df = pd.concat([pd.read_csv(f) for f in files_], ignore_index=True)
+    df["time"] = pd.to_datetime(df[["year", "month", "day", "hour"]])
+    df["window"] = (df["time"] - pd.DateOffset(months=2)).dt.year          # March-February years
+    return df
+
+def load_india():
+    f = None
+    try:
+        import kagglehub
+        p = kagglehub.dataset_download("rohanrao/air-quality-data-in-india"); f = glob.glob(p + "/**/city_day.csv", recursive=True)[0]
+    except Exception as e:
+        print("kagglehub failed -> upload city_day.csv manually"); from google.colab import files
+        up = files.upload(); f = next(k for k in up if "city_day" in k.lower())
+    df = pd.read_csv(f); dc = "Datetime" if "Datetime" in df.columns else "Date"
+    df["time"] = pd.to_datetime(df[dc]); return df
+
+def thresholds3(T, I, F): return T.mean(), I.mean(), F.mean()
+def binarize3(T, I, F, cols, thr):
+    a, b, g = thr
+    return (T[:, cols] >= a) & (I[:, cols] <= b) & (F[:, cols] <= g)
+
+def triples_from_hist(X, groups, variant="v2"):
+    """X: (n_obj, n_attr, K+1) counts; last bin = missing. Reference band = own-window percentiles pooled per group (groups[a] = group id of attribute a)."""
+    Kx = X.shape[-1] - 1
+    counts, miss = X[..., :Kx], X[..., Kx]
+    cs = np.cumsum(counts, axis=-1); total = cs[..., -1]
+    lo_g, hi_g = {}, {}
+    for g in np.unique(groups):
+        P = counts[:, groups == g, :].sum(axis=(0, 1)); cum = np.cumsum(P) / max(P.sum(), 1)
+        lo_g[g] = int(np.argmax(cum >= LO_Q)); hi_g[g] = int(np.argmax(cum >= HI_Q))
+    lo = np.array([lo_g[g] for g in groups]); hi = np.array([hi_g[g] for g in groups])
+    below = np.take_along_axis(cs, np.clip(lo - 1, 0, Kx - 1)[None, :, None], axis=-1)[..., 0] * (lo > 0)[None, :]
+    upto_hi = np.take_along_axis(cs, hi[None, :, None], axis=-1)[..., 0]
+    l = below; h = total - upto_hi; b = total - l - h
+    if variant == "v1":
+        n = np.maximum(total + miss, 1); return h / n, (b + miss) / n, l / n
+    ok = total > 0; v = np.where(ok, total, 1)
+    return h / v, np.where(ok, b / v, 1.0), l / v
+
+def _stat3(A, B, cols, cap=5000):
+    B1 = binarize3(*A, cols, thresholds3(*A)); B2 = binarize3(*B, cols, thresholds3(*B))
+    ham = float((B1 != B2).mean()); C1, C2 = concepts(B1, cap), concepts(B2, cap)
+    return (np.nan, ham, None, None) if (C1 is None or C2 is None) else (cdi(C1, C2), ham, len(C1), len(C2))
+
+def perm_hist(HA, HB, asm, groups, variant, cols, n_perm=2000, seed=0, exact_max=13):
+    """Paired block-swap permutation. HA, HB: (n_blocks, ...) histogram stats. Window-relative reference recomputed after every swap."""
+    rng = np.random.default_rng(seed); nb = HA.shape[0]
+    obs = _stat3(triples_from_hist(asm(HA), groups, variant), triples_from_hist(asm(HB), groups, variant), cols)
+    pats = [np.array(p, bool) for p in itertools.product([0, 1], repeat=nb)] if nb <= exact_max else [rng.random(nb) < .5 for _ in range(n_perm)]
+    nc, nh = [], []
+    for sw in pats:
+        m = sw.reshape((nb,) + (1,) * (HA.ndim - 1))
+        r = _stat3(triples_from_hist(asm(np.where(m, HB, HA)), groups, variant), triples_from_hist(asm(np.where(m, HA, HB)), groups, variant), cols)
+        nc.append(r[0]); nh.append(r[1])
+    nc, nh = np.array(nc), np.array(nh); ok = ~np.isnan(nc); ex = nb <= exact_max; add_ = 0 if ex else 1
+    p_c = (np.sum(nc[ok] >= obs[0] - 1e-12) + add_) / (ok.sum() + add_); p_h = (np.sum(nh >= obs[1] - 1e-12) + add_) / (len(nh) + add_)
+    return dict(obs=obs, nc=nc[ok], nh=nh, p_c=p_c, p_h=p_h, n=len(pats), exact=ex)
+
+def study(name, Hs, asm, groups, windows, pairs, variant="v2", th_U=0.60, th_D=0.30, n_perm=2000, exact_max=13):
+    ctx = {w: triples_from_hist(asm(Hs[w]), groups, variant) for w in windows}
+    cols = reduced_set([ctx[w] for w in windows], th_U, th_D)
+    print(f"\n=== {name} | variant={variant} thU={th_U} thD={th_D} | common reduced set = {len(cols)} attributes | {'exact' if Hs[windows[0]].shape[0] <= exact_max else str(n_perm) + ' random'} permutations ===")
+    rows = []
+    if len(cols) < 2: print("   too few attributes; skipped"); return rows
+    for a, b in pairs:
+        r = perm_hist(Hs[a], Hs[b], asm, groups, variant, cols, n_perm, exact_max=exact_max); o = r["obs"]
+        zc = (o[0] - r["nc"].mean()) / (r["nc"].std() + 1e-12); zh = (o[1] - r["nh"].mean()) / (r["nh"].std() + 1e-12)
+        print(f"   {a}->{b}: concepts {o[2]}/{o[3]} | CDI {o[0]:.4f} (null {r['nc'].mean():.4f} +- {r['nc'].std():.4f}) z={zc:+.2f} p={r['p_c']:.4f} | Hamming {o[1]:.4f} (null {r['nh'].mean():.4f} +- {r['nh'].std():.4f}) z={zh:+.2f} p={r['p_h']:.4f}")
+        rows.append(dict(setting=name, variant=variant, th_U=th_U, th_D=th_D, attributes=len(cols), pair=f"{a}->{b}", cdi=o[0], cdi_null_mean=r["nc"].mean(), cdi_null_sd=r["nc"].std(), cdi_p=r["p_c"],
+                         ham=o[1], ham_null_mean=r["nh"].mean(), ham_null_sd=r["nh"].std(), ham_p=r["p_h"]))
+    return rows
+
+# ---------------- D2 India: objects = cities, attributes = pollutants, 9 weekly blocks ----------------
+INDIA_W = {"2018": ("2018-04-01", "2018-05-31"), "2019": ("2019-04-01", "2019-05-31"), "2020": ("2020-04-01", "2020-05-31")}
+INDIA_ALL = ["PM2.5", "PM10", "NO", "NO2", "NOx", "NH3", "CO", "SO2", "O3", "Benzene", "Toluene", "Xylene"]
+
+def india_select(df, wins=INDIA_W, min_cities=12, min_k=8):
+    """Coverage rule: minimum valid days from {30, 25, 20, 15}; the setting with the largest cities x pollutants (at least min_cities and min_k) is used."""
+    allp = [c for c in INDIA_ALL if c in df.columns]
+    sl = {w: df[(df.time >= a) & (df.time <= b)] for w, (a, b) in wins.items()}
+    cnt = [sl[w].groupby("City")[allp].count() for w in wins]; cities_all = sorted(set().union(*[c.index for c in cnt])); cnt = [c.reindex(cities_all, fill_value=0) for c in cnt]
+    opts = []; print("India coverage options (min valid days -> k pollutants kept -> cities passing in ALL windows):")
+    for mv in (30, 25, 20, 15):
+        ok = cnt[0] >= mv
+        for c in cnt[1:]: ok = ok & (c >= mv)
+        order = list(ok.sum().sort_values(ascending=False).index); row = []
+        for k in range(len(order), 3, -1):
+            C = list(ok.index[ok[order[:k]].all(axis=1)]); row.append(f"k{k}:{len(C)}"); opts.append((mv, k, order[:k], C))
+        print(f"   mv={mv}: " + " ".join(row))
+    good = [o for o in opts if len(o[3]) >= min_cities and o[1] >= min_k]; pool = good or [o for o in opts if len(o[3]) >= min_cities]
+    mv, k, P, C = max(pool, key=lambda o: (len(o[3]) * o[1], o[0]))
+    print(f"   CHOSEN: min_valid={mv}, k={k}, cities={len(C)}\n   pollutants: {P}\n   cities: {C}")
+    return P, C
+
+def india_hist(df, P, C, wins=INDIA_W, n_days=61):
+    sl = {w: df[(df.time >= a) & (df.time <= b) & df.City.isin(C)] for w, (a, b) in wins.items()}
+    blk = np.arange(n_days) // 7; nb = blk.max() + 1; nc = len(C); mats = {w: {} for w in wins}
+    for w, (a, b) in wins.items():
+        days = pd.date_range(a, b)
+        for p in P: mats[w][p] = sl[w].pivot_table(index="time", columns="City", values=p, aggfunc="mean").reindex(index=days, columns=C).to_numpy(float)
+    Hs = {w: np.zeros((nb, nc, len(P), KI + 1)) for w in wins}
+    for j, p in enumerate(P):
+        edges = np.nanquantile(np.concatenate([mats[w][p].ravel() for w in wins]), np.linspace(0, 1, KI + 1)[1:-1])
+        for w in wins:
+            v = mats[w][p]; bb = np.where(np.isnan(v), KI, np.searchsorted(edges, v))
+            idx = ((blk[:, None] * nc + np.arange(nc)[None, :]) * len(P) + j) * (KI + 1) + bb
+            Hs[w] += np.bincount(idx.ravel(), minlength=nb * nc * len(P) * (KI + 1)).reshape(nb, nc, len(P), KI + 1)
+    return Hs
+
+ASM_SUM = lambda X: X.sum(axis=0)
+
+def planted_cities(HB_, k, rng):
+    """k cities exchange their whole profile in window B (cyclic shift): relational structure changes, overall level distribution does not."""
+    out = HB_.copy()
+    if k > 0:
+        c = rng.choice(HB_.shape[1], k, replace=False); out[:, c] = HB_[:, np.roll(c, 1)]
+    return out
+
+def d2_power(Hs, groups, base_pairs, ks=(0, 2, 4, 6), reps=15, variant="v2", th_U=0.60, th_D=0.30):
+    print(f"\n=== D2 POWER: k cities exchange profiles in the later window (exact test, alpha=0.05, {reps} draws, variant {variant}) ===")
+    print(f"{'base pair':14s} {'k':>2s} {'valid':>5s} {'detect CDI':>10s} {'detect Ham':>10s} {'mean z CDI':>10s} {'mean z Ham':>10s}"); rows = []
+    for a, b in base_pairs:
+        for k in ks:
+            dc = dh = n = 0; zc = []; zh = []
+            for rep in range(reps if k > 0 else 1):
+                rng = np.random.default_rng(30000 + rep); HBp = planted_cities(Hs[b], k, rng)
+                cols = reduced_set([triples_from_hist(ASM_SUM(Hs[a]), groups, variant), triples_from_hist(ASM_SUM(HBp), groups, variant)], th_U, th_D)
+                if len(cols) < 2: continue
+                r = perm_hist(Hs[a], HBp, ASM_SUM, groups, variant, cols, exact_max=13)
+                if np.isnan(r["obs"][0]): continue
+                n += 1; dc += r["p_c"] < 0.05; dh += r["p_h"] < 0.05
+                zc.append((r["obs"][0] - r["nc"].mean()) / (r["nc"].std() + 1e-12)); zh.append((r["obs"][1] - r["nh"].mean()) / (r["nh"].std() + 1e-12))
+            print(f"{a + '->' + b:14s} {k:2d} {n:5d} {str(dc) + '/' + str(n):>10s} {str(dh) + '/' + str(n):>10s} {np.mean(zc) if zc else float('nan'):10.2f} {np.mean(zh) if zh else float('nan'):10.2f}")
+            rows.append(dict(base_pair=f"{a}->{b}", k=k, valid=n, detect_cdi=dc, detect_ham=dh, mean_z_cdi=np.mean(zc) if zc else np.nan, mean_z_ham=np.mean(zh) if zh else np.nan))
+    return rows
+
+def d2_context_diagnostics(df, Hs, P, C, groups):
+    print(f"\n=== D2 CONTEXT: {len(C)} cities x {len(P)} pollutants ===")
+    rows = []
+    for mode in ("v1", "v2"):
+        for w in Hs:
+            T, I, F = triples_from_hist(ASM_SUM(Hs[w]), groups, mode); U, D = scores(T, I, F)
+            print(f"   [{mode}] window {w}: mean T/I/F {T.mean():.3f}/{I.mean():.3f}/{F.mean():.3f} | median U {np.median(U):.2f} | median Delta {np.median(D):.2f} | attributes passing 0.60 / 0.30: {int(((U <= 0.6) & (D >= 0.3)).sum())} of {len(U)}")
+            rows.append(dict(variant=mode, window=w, T=T.mean(), I=I.mean(), F=F.mean(), median_U=np.median(U), median_Delta=np.median(D), passing=int(((U <= 0.6) & (D >= 0.3)).sum()), attributes=len(U)))
+    return rows
+
+def run_d2(df, n_reps_power=15):
+    versions(); P, C = india_select(df); Hs = india_hist(df, P, C); groups = np.arange(len(P)); wins = ["2018", "2019", "2020"]
+    pairs = [("2018", "2019"), ("2019", "2020"), ("2018", "2020")]
+    save_csv("d2_context", logged("d2_context", d2_context_diagnostics, df, Hs, P, C, groups))
+    rows = []
+    for v in ("v2", "v1"):
+        rows += (logged(f"d2_permutation_window_relative_{v}", study, "D2 window-relative", Hs, ASM_SUM, groups, wins, pairs, variant=v) or [])
+    save_csv("d2_permutation_window_relative", rows)
+    save_csv("d2_power", logged("d2_power", d2_power, Hs, groups, [("2018", "2019"), ("2019", "2020")], reps=n_reps_power))
+
+# ---------------- D1 Beijing: objects = station x hour of day (288), attributes = pollutant x season (24), 4-week blocks (13) ----------------
+def beijing_hist2(df, windows=(2014, 2015, 2016), Kb=100, Lw=4):
+    d = df[df.window.isin(windows)].copy()
+    d["week"] = ((d["time"] - pd.to_datetime(d["window"].astype(str) + "-03-01")).dt.days // 7).astype(int); d = d[d.week < 52]
+    st = {s: i for i, s in enumerate(sorted(d.station.unique()))}; nobj = len(st) * 24
+    obj = d.station.map(st).values * 24 + d.hour.values; blk = d.week.values // Lw; seas = d.time.dt.month.map(SEASON_NUM).values
+    nb = 52 // Lw; Hs = {w: np.zeros((nb, nobj, 24, Kb + 1), np.float32) for w in windows}
+    for pi, p in enumerate(POL):
+        v = d[p].to_numpy(float); edges = np.nanquantile(v, np.linspace(0, 1, Kb + 1)[1:-1])
+        b = np.where(np.isnan(v), Kb, np.searchsorted(edges, v)); idx = (((blk * nobj + obj) * 24 + pi * 4 + seas) * (Kb + 1) + b)
+        for w in windows:
+            sel = d.window.values == w
+            Hs[w] += np.bincount(idx[sel], minlength=nb * nobj * 24 * (Kb + 1)).reshape(nb, nobj, 24, Kb + 1).astype(np.float32)
+    return Hs
+
+def d1_diagnostics(df, Hs, windows=(2014, 2015, 2016)):
+    groups = np.arange(24) // 4; print("\n=== D1 CONTEXT: stations x hour of day (288 objects) x pollutant x season (24 attributes), window-relative, v2 ===")
+    print("missing share per pollutant and Mar-Feb year (%):"); mi = df[df.window.isin((2013,) + tuple(windows))].groupby("window")[POL].apply(lambda g: g.isna().mean() * 100).round(1); print(mi.to_string())
+    rows = []; ctx = {}
+    for w in windows:
+        T, I, F = triples_from_hist(ASM_SUM(Hs[w]), groups, "v2"); ctx[w] = (T, I, F); U, D = scores(T, I, F)
+        q = lambda x: " ".join(f"{v:.2f}" for v in np.quantile(x, [0, .1, .25, .5, .75, .9, 1]))
+        print(f"[{w}] mean T/I/F={T.mean():.3f}/{I.mean():.3f}/{F.mean():.3f} | U q: {q(U)} | Delta q: {q(D)}")
+        rows.append(dict(window=w, T=T.mean(), I=I.mean(), F=F.mean(), median_U=np.median(U), median_Delta=np.median(D)))
+    for tu in (0.6, 0.7, 0.8):
+        cols = reduced_set([ctx[w] for w in windows], tu, 0.30); print(f"   common reduced set at thetaU={tu}: {len(cols)} of 24"); rows.append(dict(thetaU=tu, attributes=len(cols)))
+    return rows
+
+def run_d1(df, n_perm=300):
+    versions(); Hs = beijing_hist2(df); groups = np.arange(24) // 4; wins = [2014, 2015, 2016]; pairs = [(2014, 2015), (2015, 2016), (2014, 2016)]
+    save_csv("d1_context", logged("d1_context", d1_diagnostics, df, Hs))
+    rows = []
+    for tu in (0.6, 0.7, 0.8):
+        rows += (logged(f"d1_permutation_thetaU_{tu}", study, "D1 window-relative", {w: Hs[w] for w in wins}, ASM_SUM, groups, wins, pairs, variant="v2", th_U=tu, n_perm=n_perm, exact_max=12) or [])
+    save_csv("d1_permutation", rows)
+
+
